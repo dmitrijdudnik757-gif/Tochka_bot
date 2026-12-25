@@ -1,14 +1,10 @@
-import os
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from openai import OpenAI
+import json
+import urllib.request
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
 
 TG_TOKEN = "9254034328:AAEoRegKhFNpAvHqisgmyo68qdy87Nd1KG0"
 MISTRAL_KEY = "mstrl_rtlWXWckwDzI8BSdkvO1RopOCJIvneXm_3RYiOF"
-
-client = OpenAI(api_key=MISTRAL_KEY, base_url="https://api.mistral.ai/v1")
 
 SYSTEM = (
     "Ты Камбий, мозг штаба Детей Побега. Твой создатель Зеро. "
@@ -19,19 +15,22 @@ SYSTEM = (
 
 memory = {}
 
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"ok")
-    def log_message(self, *args):
-        pass
-
-def web():
-    port = int(os.environ.get("PORT", 8080))
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
-
-threading.Thread(target=web, daemon=True).start()
+def ask_mistral(messages):
+    req = urllib.request.Request(
+        "https://api.mistral.ai/v1/chat/completions",
+        data=json.dumps({
+            "model": "open-mistral-nemo",
+            "messages": messages,
+            "temperature": 0.8
+        }).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {MISTRAL_KEY}"
+        }
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("Точка на связи. Жду приказов, Зеро.")
@@ -48,12 +47,7 @@ async def talk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         memory[uid] = [memory[uid][0]] + memory[uid][-19:]
 
     try:
-        res = client.chat.completions.create(
-            model="open-mistral-nemo",
-            messages=memory[uid],
-            temperature=0.8
-        )
-        ans = res.choices[0].message.content
+        ans = ask_mistral(memory[uid])
         memory[uid].append({"role": "assistant", "content": ans})
         await update.message.reply_text(ans)
     except Exception:
